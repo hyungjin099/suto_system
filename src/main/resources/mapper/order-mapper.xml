@@ -24,6 +24,7 @@
             <result property="deliveryDate" column="DELIVERY_DATE"/>
             <result property="unitPrice"    column="UNIT_PRICE"/>
             <result property="aliasName"    column="ALIAS_NAME"/>
+            <result property="cutDone"      column="CUT_DONE"/>
         </collection>
     </resultMap>
 
@@ -177,7 +178,7 @@
         SELECT
             oi.ORDER_NUM, oi.CLI_CODE, oi.ORDER_ID, oi.STATUS, oi.ORDER_DATE,
             it.ITEM_NUM, it.PRODUCT, it.PRODUCT_LABEL, it.WIDTH, it.LENGTH,
-            it.ROLLS, it.DESTINATION, it.NOTE, it.DELIVERY_DATE, it.UNIT_PRICE, it.ALIAS_NAME
+            it.ROLLS, it.DESTINATION, it.NOTE, it.DELIVERY_DATE, it.UNIT_PRICE, it.ALIAS_NAME, it.CUT_DONE
         FROM ORDER_INFO oi
         LEFT JOIN ORDER_ITEM it ON it.ORDER_NUM = oi.ORDER_NUM
         WHERE oi.CLI_CODE = #{cliCode}

@@ -209,6 +209,9 @@ export default function OrderHistory({ cliCode, clientName, fabricOptions = [], 
                 <div className={styles.items}>
                   {o.items.map((it) => (
                     <div key={it.itemNum} className={styles.itemRow}>
+                      <span className={`${styles.state} ${it.cutDone ? styles.stateDone : ""}`}>
+                        {it.cutDone ? "납품완료" : "발주확인"}
+                      </span>
                       <div className={styles.itemMain}>
                         <div className={styles.itemTitle}>
                           <span className={styles.itemName}>

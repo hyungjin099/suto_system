@@ -41,6 +41,7 @@ export async function fetchClientOrders(cliCode, { from, to } = {}) {
       rolls: it.rolls,
       destination: it.destination,
       note: it.note,
+      cutDone: it.cutDone === "Y",   // 재단 작업 완료 → 고객 화면에는 '납품완료'로 표시
     })),
   }));
 }
