@@ -211,3 +211,22 @@
   text-align: center;
   margin: 0 0 8px;
 }
+
+/* 접수 중 안내 / 같은 내용의 주문 확인 */
+.pendingNote {
+  margin: 0 0 10px;
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: center;
+  color: var(--ink-2, #3d4a40);
+}
+.dupBox {
+  margin: 0 0 12px;
+  padding: 12px 14px;
+  border: 1px solid #e8bfae;
+  border-left: 4px solid #b4381c;
+  border-radius: 8px;
+  background: #fbf1ed;
+}
+.dupTitle { font-size: 14px; font-weight: 700; color: #a8381f; margin-bottom: 4px; }
+.dupText { margin: 0; font-size: 13px; line-height: 1.55; color: var(--ink, #18221b); }

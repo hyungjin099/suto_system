@@ -79,9 +79,10 @@ export async function fetchClientFabrics(cliCode) {
   }));
 }
 
-export async function submitOrder({ cliCode, clientName, managerPhone, items }) {
+export async function submitOrder({ cliCode, clientName, managerPhone, items, force = false }) {
   const payload = {
     cliCode,
+    force,   // true 면 '같은 내용의 주문이 방금 접수됨' 확인을 건너뛰고 접수
     clientName: clientName || "",
     managerPhone: managerPhone || "",
     items: items.map((it) => ({

@@ -1,6 +1,7 @@
 package com.dream_comp.auto_system.service;
 
 import com.dream_comp.auto_system.dto.AdminOrderRowDto;
+import com.dream_comp.auto_system.controller.DuplicateOrderException;
 import com.dream_comp.auto_system.dto.ClientFabricDto;
 import com.dream_comp.auto_system.dto.FrequentItemDto;
 import com.dream_comp.auto_system.dto.OrderItemDto;
@@ -45,7 +46,66 @@ public class OrderService {
     /** 이 시각 이후 접수된 주문은 당일 일자 탭 push를 생략하고 다음 영업일 새벽 배치로 보냄 */
     private static final int DEFER_PUSH_HOUR = 18;
 
+    /** 같은 내용의 주문을 이 시간(분) 안에 다시 접수하려 하면 확인을 요청한다 */
+    private static final int DUPLICATE_WINDOW_MIN = 10;
+    /** 시트 전송이 이 시간(ms) 이상 걸리거나 실패하면 변경 이력(SHEET_SLOW)에 남긴다 */
+    private static final long SLOW_PUSH_MS = 5000;
+    /** 지금 접수 처리 중인 주문(거래처+내용). 같은 요청이 겹쳐 들어오는 경우를 막는다 */
+    private final java.util.Set<String> inFlight = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    private static String norm(String s) { return s == null ? "" : s.trim(); }
+
+    private static String sig(String product, String label, int width, int length, int rolls, String dest, String note) {
+        return norm(product) + "|" + norm(label) + "|" + width + "|" + length + "|" + rolls + "|" + norm(dest) + "|" + norm(note);
+    }
+
+    /** 품목 내용의 순서 무관 서명 (제품·별칭·폭·길이·롤수·납품처·비고) */
+    private static String signature(List<OrderItemDto> items) {
+        return items.stream()
+                .map(i -> sig(i.getProduct(), i.getProductLabel(), i.getWidth(), i.getLength(), i.getRolls(), i.getDestination(), i.getNote()))
+                .sorted()
+                .collect(java.util.stream.Collectors.joining("\n"));
+    }
+
+    private static String signatureOfSaved(OrderVo o) {
+        return o.getItems().stream()
+                .map(i -> sig(i.getProduct(), i.getProductLabel(), i.getWidth(), i.getLength(), i.getRolls(), i.getDestination(), i.getNote()))
+                .sorted()
+                .collect(java.util.stream.Collectors.joining("\n"));
+    }
+
+    /**
+     * 주문 접수. 같은 거래처가 같은 내용(제품·규격·롤수·납품처·비고)을 방금 접수했다면
+     * 새로 만들지 않고 DuplicateOrderException 으로 알려 사용자가 확인하게 한다(force=true 면 건너뜀).
+     * 응답을 못 받아 다시 제출하거나, 두 담당자가 같은 요청을 입력하는 경우를 막기 위한 장치.
+     */
     public OrderResponseDto submitOrder(OrderRequestDto dto) {
+        if (Boolean.TRUE.equals(dto.getForce()) || dto.getItems() == null || dto.getItems().isEmpty()) {
+            return submitOrderInternal(dto);
+        }
+        String sigNow = signature(dto.getItems());
+        String key = dto.getCliCode() + "#" + sigNow;
+        if (!inFlight.add(key)) {
+            throw new DuplicateOrderException("같은 내용의 주문이 지금 접수 처리 중입니다.", null, null);
+        }
+        try {
+            LocalDateTime from = LocalDateTime.now().minusMinutes(DUPLICATE_WINDOW_MIN);
+            for (OrderVo recent : orderMapper.findByCliCode(dto.getCliCode(), from, null)) {
+                if (recent.getItems() == null || recent.getItems().isEmpty()) continue;
+                if (sigNow.equals(signatureOfSaved(recent))) {
+                    throw new DuplicateOrderException(
+                            "방금 같은 내용의 주문(" + recent.getOrderId() + ")이 이미 접수되었습니다.",
+                            recent.getOrderId(), recent.getOrderDate());
+                }
+            }
+            return submitOrderInternal(dto);
+        } finally {
+            inFlight.remove(key);
+        }
+    }
+
+    private OrderResponseDto submitOrderInternal(OrderRequestDto dto) {
+        long startMs = System.currentTimeMillis();
         OrderInsertResult inserted = null;
         for (int attempt = 1; attempt <= MAX_ORDERID_RETRY; attempt++) {
             try {
@@ -61,16 +121,35 @@ public class OrderService {
         boolean defer = nowKst.getHour() >= DEFER_PUSH_HOUR;
 
         SheetsWebhookService.PushResult push = new SheetsWebhookService.PushResult(false, null);
+        long pushMs = 0;
         if (defer) {
             // 18시 이후 접수: 당일 push 생략. DEFERRED 상태로 두면 다음날 02시 DeferredPushJob이 처리.
             markSheetStatus(inserted.orderNum, "DEFERRED");
         } else {
+            long pushStart = System.currentTimeMillis();
             try {
                 push = sheetsWebhookService.push(inserted.orderId, dto, inserted.itemNums);
             } catch (Exception e) {
                 log.warn("Sheets push 예외 (orderId={}): {}", inserted.orderId, e.getMessage());
             }
+            pushMs = System.currentTimeMillis() - pushStart;
             markSheetStatus(inserted.orderNum, push.success ? "OK" : "FAILED");
+        }
+
+        // 소요 시간 기록: 로그는 오래 보관되지 않으므로 느리거나 실패한 경우는 변경 이력(DB)에도 남긴다
+        long totalMs = System.currentTimeMillis() - startMs;
+        log.info("주문 접수 소요 (orderId={}, 전체 {}ms, 시트전송 {}ms, 이월={}, 전송성공={})",
+                inserted.orderId, totalMs, pushMs, defer, push.success);
+        if (!defer && (pushMs >= SLOW_PUSH_MS || !push.success)) {
+            log.warn("시트 전송 {} (orderId={}, 시트전송 {}ms, 전체 {}ms)",
+                    push.success ? "지연" : "실패", inserted.orderId, pushMs, totalMs);
+            try {
+                orderAuditService.log("SHEET_SLOW", inserted.orderNum, null, null, null,
+                        "시트 전송 " + (push.success ? "지연" : "실패")
+                                + " (전송 " + pushMs + "ms / 접수 전체 " + totalMs + "ms)");
+            } catch (Exception e) {
+                log.warn("SHEET_SLOW 이력 기록 실패 (orderId={}): {}", inserted.orderId, e.getMessage());
+            }
         }
 
         // 납기예정일: Apps Script가 계산한 값(공휴일 반영) 우선, 없으면 Java 근사값 폴백
@@ -276,6 +355,7 @@ public class OrderService {
             req.setClientName(row.getCliCompName() == null ? "" : row.getCliCompName());
             req.setManagerPhone("");
             req.setItems(List.of(item));
+            req.setForce(true);   // 복구는 관리자가 의도한 새 주문이므로 중복 확인을 건너뜀
             res = submitOrder(req);
         } catch (RuntimeException e) {
             orderMapper.updateRestored(itemNum, null);   // 새 주문이 만들어지지 않았으니 선점 해제

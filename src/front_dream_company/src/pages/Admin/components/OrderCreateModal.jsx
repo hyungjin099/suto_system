@@ -276,7 +276,19 @@ export default function OrderCreateModal({ clients, onClose, onCreated, saving, 
           note: (it.note || "").trim(),
         })),
       };
-      const res = await axios.post(`${BASE_URL}/api/orders`, payload);
+      let res;
+      try {
+        res = await axios.post(`${BASE_URL}/api/orders`, payload);
+      } catch (err) {
+        const d = err?.response?.data;
+        if (err?.response?.status === 409 && d?.code === "DUPLICATE_ORDER") {
+          // 같은 내용의 주문이 방금 접수됨(다른 담당자가 입력했거나 이미 접수된 주문) → 확인 후에만 추가
+          if (!window.confirm(`${d.message}\n\n그래도 새 주문으로 추가하시겠습니까?`)) return;
+          res = await axios.post(`${BASE_URL}/api/orders`, { ...payload, force: true });
+        } else {
+          throw err;
+        }
+      }
       onCreated?.(res.data?.orderId);
     } catch (err) {
       setError(err?.response?.data?.message || "주문 추가 중 오류가 발생했습니다.");

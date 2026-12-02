@@ -23,6 +23,9 @@ public class OrderRequestDto {
     @Size(max = 20)
     private String managerPhone;
 
+    /** true 면 '같은 내용의 주문이 방금 접수됨' 확인을 건너뛰고 접수 (사용자가 그래도 접수를 선택한 경우) */
+    private Boolean force = false;
+
     @NotEmpty(message = "품목이 1개 이상이어야 합니다")
     @Size(max = 50, message = "한 번에 최대 50개 품목까지 주문할 수 있습니다")
     @Valid

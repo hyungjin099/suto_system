@@ -25,6 +25,17 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(body);
     }
 
+    /** 같은 내용의 주문이 방금 접수됨 → 409 + 기존 주문 정보 (화면이 '그래도 접수'를 물어본다) */
+    @ExceptionHandler(DuplicateOrderException.class)
+    public ResponseEntity<Map<String, Object>> handleDuplicateOrder(DuplicateOrderException ex) {
+        Map<String, Object> body = new HashMap<>();
+        body.put("code", "DUPLICATE_ORDER");
+        body.put("message", ex.getMessage());
+        body.put("orderId", ex.getExistingOrderId());
+        body.put("orderDate", ex.getExistingOrderDate());
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(body);
+    }
+
     /** 팝업 기간·대상 충돌 → 409 + 충돌한 팝업 목록 (화면이 교체 여부를 묻는다) */
     @ExceptionHandler(PopupConflictException.class)
     public ResponseEntity<Map<String, Object>> handlePopupConflict(PopupConflictException ex) {

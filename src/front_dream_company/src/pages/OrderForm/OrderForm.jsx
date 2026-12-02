@@ -66,6 +66,7 @@ export default function OrderForm() {
   const [tab, setTab] = useState("order"); // 'order' | 'history'
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
+  const [duplicate, setDuplicate] = useState(null); // 같은 내용의 주문이 방금 접수됨: { orderId, orderDate, message }
   const [blockMsg, setBlockMsg] = useState("");
   const [availability, setAvailability] = useState({ loading: true, available: true, reason: null, message: null });
   const addedRef = useRef(null);
@@ -82,6 +83,14 @@ export default function OrderForm() {
     const timer = setInterval(check, 60_000);
     return () => { alive = false; clearInterval(timer); };
   }, []);
+
+  // 접수 중에 창을 닫거나 새로고침하면 응답을 못 받아 다시 주문하게 되므로 한 번 더 확인한다
+  useEffect(() => {
+    if (!submitting) return undefined;
+    const onBeforeUnload = (e) => { e.preventDefault(); e.returnValue = ""; };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [submitting]);
 
   useEffect(() => {
     if (!cliCode) { setFabricsLoading(false); return; }
@@ -210,11 +219,12 @@ export default function OrderForm() {
     setShowSummary(true);
   };
 
-  const submit = async () => {
+  const submit = async (force = false) => {
     setSubmitting(true);
     setSubmitError("");
+    setDuplicate(null);
     try {
-      const res = await submitOrder({ cliCode, clientName, managerPhone, items: flatItems });
+      const res = await submitOrder({ cliCode, clientName, managerPhone, items: flatItems, force });
       setSubmitted({
         orderId: res.orderId,
         deliveryDate: res.deliveryDate,
@@ -230,7 +240,20 @@ export default function OrderForm() {
       setShowSummary(false);
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (e) {
-      setSubmitError("주문 접수 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.");
+      const d = e?.response?.data;
+      if (e?.response?.status === 409 && d?.code === "DUPLICATE_ORDER") {
+        // 같은 내용의 주문이 이미 접수됨 → 고객이 확인하고 '그래도 접수'를 고를 수 있게 한다
+        setDuplicate({
+          orderId: d.orderId || "",
+          orderDate: d.orderDate ? new Date(d.orderDate) : null,
+          message: d.message || "",
+        });
+      } else {
+        setSubmitError(
+          "주문 접수 중 오류가 발생했습니다. 다시 제출하기 전에 '주문 내역'에서 접수되었는지 먼저 확인해 주세요. " +
+          "확인 없이 다시 제출하면 같은 주문이 중복 접수될 수 있습니다."
+        );
+      }
     } finally {
       setSubmitting(false);
     }
@@ -409,8 +432,11 @@ export default function OrderForm() {
           totalRolls={totalRolls}
           submitting={submitting}
           submitError={submitError}
-          onClose={() => setShowSummary(false)}
-          onSubmit={submit}
+          duplicate={duplicate}
+          onClose={() => { setShowSummary(false); setDuplicate(null); }}
+          onSubmit={() => submit(false)}
+          onForceSubmit={() => submit(true)}
+          onViewHistory={() => { setShowSummary(false); setDuplicate(null); setTab("history"); }}
         />
       )}
     </div>
