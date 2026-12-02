@@ -19,6 +19,7 @@ import {
 } from "./api";
 import OrderEditModal from "./components/OrderEditModal";
 import OrderCreateModal from "./components/OrderCreateModal";
+import OrderTimeBlockedDialog, { isSwitchingHour } from "./components/OrderTimeBlockedDialog";
 import ConfirmDialog from "./components/ConfirmDialog";
 import { downloadXlsx, todayYmd } from "./excelExport";
 import styles from "./OrderAdmin.module.css";
@@ -106,6 +107,7 @@ export default function OrderAdmin() {
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [timeBlocked, setTimeBlocked] = useState(false); // 21~22시 새 주문 불가 안내
   const [reorderPrefill, setReorderPrefill] = useState(null); // 재주문으로 연 새 주문 추가 창의 미리 채울 내용
   const [createSaving, setCreateSaving] = useState(false);
   const [clients, setClients] = useState([]);
@@ -387,7 +389,11 @@ export default function OrderAdmin() {
             </button>
             <button
               type="button"
-              onClick={() => { setReorderPrefill(null); setCreating(true); }}
+              onClick={() => {
+                if (isSwitchingHour()) { setTimeBlocked(true); return; }   // 21:00~22:00 새 주문 불가
+                setReorderPrefill(null);
+                setCreating(true);
+              }}
               style={{
                 height: 36, padding: "0 16px", borderRadius: 8, border: "none",
                 background: "var(--brand)", color: "#fff", fontSize: 13, fontWeight: 700, cursor: "pointer",
@@ -637,6 +643,8 @@ export default function OrderAdmin() {
           }}
         />
       )}
+
+      {timeBlocked && <OrderTimeBlockedDialog onClose={() => setTimeBlocked(false)} />}
 
       {deleteTarget && (
         <ConfirmDialog

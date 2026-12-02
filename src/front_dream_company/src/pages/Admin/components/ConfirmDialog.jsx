@@ -12,6 +12,7 @@ export default function ConfirmDialog({
   confirmLabel,
   danger,
   disabled,
+  hideCancel = false,   // 안내만 하는 창이면 '취소' 버튼을 숨긴다
   onCancel,
   onConfirm,
 }) {
@@ -30,7 +31,7 @@ export default function ConfirmDialog({
         <div className={styles.body}>{body}</div>
       </div>
       <div className={styles.actions}>
-        <GhostButton onClick={onCancel}>취소</GhostButton>
+        {!hideCancel && <GhostButton onClick={onCancel}>취소</GhostButton>}
         <button
           type="button"
           onClick={onConfirm}

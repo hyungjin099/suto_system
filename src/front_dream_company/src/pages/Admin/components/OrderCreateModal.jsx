@@ -7,6 +7,7 @@ import { useEffect, useMemo, useState } from "react";
 import axios from "axios";
 import Select, { components as rsComponents } from "react-select";
 import ModalShell from "./ModalShell";
+import OrderTimeBlockedDialog, { isSwitchingHour } from "./OrderTimeBlockedDialog";
 import { IconX } from "./Icons";
 import { fetchClientDestinations } from "../api";   // fetchFrequentItems: 자주 주문한 품목 비활성화
 import { matchFabric } from "../../OrderForm/reorder";
@@ -140,6 +141,7 @@ export default function OrderCreateModal({ clients, onClose, onCreated, saving, 
   const [fabricOptions, setFabricOptions] = useState([]);
   const [fabricsLoading, setFabricsLoading] = useState(false);
   const [destinations, setDestinations] = useState([]);
+  const [timeBlocked, setTimeBlocked] = useState(false); // 21~22시 새 주문 불가 안내 (입력 내용은 유지)
   const [error, setError] = useState(
     prefill && !prefillClientOk ? "이 거래처는 현재 사용 중이 아니어서 재주문을 불러올 수 없습니다." : ""
   );
@@ -260,6 +262,8 @@ export default function OrderCreateModal({ clients, onClose, onCreated, saving, 
       }
     }
 
+    if (isSwitchingHour()) { setTimeBlocked(true); return; }   // 21:00~22:00 새 주문 불가
+
     setSaving(true);
     try {
       const payload = {
@@ -291,7 +295,8 @@ export default function OrderCreateModal({ clients, onClose, onCreated, saving, 
       }
       onCreated?.(res.data?.orderId);
     } catch (err) {
-      setError(err?.response?.data?.message || "주문 추가 중 오류가 발생했습니다.");
+      if (err?.response?.data?.code === "ORDER_TIME_BLOCKED") setTimeBlocked(true);
+      else setError(err?.response?.data?.message || "주문 추가 중 오류가 발생했습니다.");
     } finally {
       setSaving(false);
     }
@@ -501,6 +506,7 @@ export default function OrderCreateModal({ clients, onClose, onCreated, saving, 
           </button>
         </div>
       </form>
+      {timeBlocked && <OrderTimeBlockedDialog onClose={() => setTimeBlocked(false)} />}
     </ModalShell>
   );
 }

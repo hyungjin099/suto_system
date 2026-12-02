@@ -2,6 +2,7 @@ package com.dream_comp.auto_system.service;
 
 import com.dream_comp.auto_system.dto.AdminOrderRowDto;
 import com.dream_comp.auto_system.controller.DuplicateOrderException;
+import com.dream_comp.auto_system.controller.OrderTimeBlockedException;
 import com.dream_comp.auto_system.dto.ClientFabricDto;
 import com.dream_comp.auto_system.dto.FrequentItemDto;
 import com.dream_comp.auto_system.dto.OrderItemDto;
@@ -43,8 +44,6 @@ public class OrderService {
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
     private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern("yyyyMMdd");
     private static final int MAX_ORDERID_RETRY = 5;
-    /** 이 시각 이후 접수된 주문은 당일 일자 탭 push를 생략하고 다음 영업일 새벽 배치로 보냄 */
-    private static final int DEFER_PUSH_HOUR = 18;
 
     /** 같은 내용의 주문을 이 시간(분) 안에 다시 접수하려 하면 확인을 요청한다 */
     private static final int DUPLICATE_WINDOW_MIN = 10;
@@ -80,6 +79,10 @@ public class OrderService {
      * 응답을 못 받아 다시 제출하거나, 두 담당자가 같은 요청을 입력하는 경우를 막기 위한 장치.
      */
     public OrderResponseDto submitOrder(OrderRequestDto dto) {
+        // 21:00~22:00은 다음날 시트를 준비하는 시간: 고객·관리자·복구 모두 새 주문 불가 (force로도 우회 불가)
+        if (SheetCalendar.isSwitchingTime(LocalDateTime.now(KST))) {
+            throw new OrderTimeBlockedException(OrderAvailabilityService.SWITCHING_MESSAGE);
+        }
         if (Boolean.TRUE.equals(dto.getForce()) || dto.getItems() == null || dto.getItems().isEmpty()) {
             return submitOrderInternal(dto);
         }
@@ -118,12 +121,13 @@ public class OrderService {
         }
 
         LocalDateTime nowKst = LocalDateTime.now(KST);
-        boolean defer = nowKst.getHour() >= DEFER_PUSH_HOUR;
+        // 18:00~21:00 접수분은 아직 다음날 시트가 없으므로 서버에만 두고 21:40에 새 시트로 보낸다
+        boolean defer = SheetCalendar.isDeferTime(nowKst);
 
         SheetsWebhookService.PushResult push = new SheetsWebhookService.PushResult(false, null);
         long pushMs = 0;
         if (defer) {
-            // 18시 이후 접수: 당일 push 생략. DEFERRED 상태로 두면 다음날 02시 DeferredPushJob이 처리.
+            // 18~21시 접수: 바로 push하지 않고 DEFERRED로 두면 그날 21:40 DeferredPushJob이 새 시트로 보낸다.
             markSheetStatus(inserted.orderNum, "DEFERRED");
         } else {
             long pushStart = System.currentTimeMillis();

@@ -19,6 +19,7 @@ import java.util.Map;
 public class SystemSettingController {
 
     private final SystemSettingService settingService;
+    private final com.dream_comp.auto_system.service.SheetCalendar sheetCalendar;
 
     @GetMapping
     public ResponseEntity<?> list(HttpServletRequest req) {
@@ -26,8 +27,8 @@ public class SystemSettingController {
         if (denied != null) return denied;
         return ResponseEntity.ok(Map.of(
                 "items", settingService.listAll(),
-                "currentPeriod", SystemSettingService.currentPeriod(),
-                "currentWebhookKey", SystemSettingService.currentWebhookKey()
+                "currentPeriod", sheetCalendar.sheetDate().getMonthValue() <= 6 ? "H1" : "H2",
+                "currentWebhookKey", sheetCalendar.currentWebhookKey()
         ));
     }
 

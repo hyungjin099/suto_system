@@ -42,6 +42,8 @@ const DATA_FONT_SIZE = 16;
 const MIN_ROW_HEIGHT = 65;       // 데이터 행 최소 높이(px). 내용 기준 높이가 이보다 낮으면 이 값으로 맞춘다
 const SPLIT_HOUR = 14;           // 이 시각(시) 이후 접수된 주문부터 "오후 주문"
 const SPLIT_LINE_COLOR = '#d93025';  // 오후 주문 구분선(빨강)
+const ROLLOVER_HOUR = 21;        // 이 시각(시)부터 다음 영업일 시트가 '오늘_' 시트가 된다 (서버가 21:00에 rollover 요청)
+const ROLLOVER_STATE_PROP = 'ROLLOVER_STATE';  // 마지막으로 새로 만든 시트와 이월 여부 {sheet, carried}
 
 const CUT_SHEET_NAME = '재단취합';
 const REGION_SHEET_NAME = '지역코드';
@@ -82,6 +84,35 @@ function findTodaySheet_() {
     if (sheets[i].getName().indexOf(TODAY_PREFIX) === 0) return sheets[i];
   }
   return null;
+}
+
+/**
+ * 지금 주문이 기록될 시트의 날짜(자정). 시트 하루는 "21시 ~ 다음날 21시".
+ * 21시 이후이거나 오늘이 비영업일(주말·공휴일)이면 다음 영업일.
+ */
+function workDate_(now) {
+  var d = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  if (now.getHours() >= ROLLOVER_HOUR || isHoliday(d)) {
+    do { d.setDate(d.getDate() + 1); } while (isHoliday(d));
+  }
+  return d;
+}
+
+/** 'MM-dd' 시트 이름의 연도를 기준일과 가장 가까운 해로 추정 (12/31 밤에 1월 시트를 다룰 때 대비) */
+function _inferDate_(month, day, ref) {
+  var best = null;
+  [ref.getFullYear() - 1, ref.getFullYear(), ref.getFullYear() + 1].forEach(function(y) {
+    var d = new Date(y, month - 1, day);
+    if (!best || Math.abs(d.getTime() - ref.getTime()) < Math.abs(best.getTime() - ref.getTime())) best = d;
+  });
+  return best;
+}
+
+/** 시트 이름('오늘_MM-dd(요일)' 또는 'MM-dd(요일)') → 시트 날짜. 형식이 다르면 null */
+function _sheetDateFromName_(name, ref) {
+  var m = String(name).replace(TODAY_PREFIX, '').match(/^(\d{2})-(\d{2})\(/);
+  if (!m) return null;
+  return _inferDate_(parseInt(m[1], 10), parseInt(m[2], 10), ref);
 }
 
 // ===========================================
@@ -125,11 +156,12 @@ function onOpen() {
 function installTriggers() {
   const existing = ScriptApp.getProjectTriggers();
   existing.forEach(function(t) { ScriptApp.deleteTrigger(t); });
-  ScriptApp.newTrigger('createTodayTab').timeBased().everyDays(1).atHour(0).create();
-  // 공휴일 갱신은 23시: 00시 탭 생성 시점에 최신 공휴일이 반영되어 있도록 순서 보장
+  // 다음 영업일 시트 생성(21:00)·미완료 이월(21:30)은 서버가 정각에 요청한다(시트 트리거는 최대 1시간 오차).
+  // 아래 보조 트리거는 서버 요청이 실패했을 때만 의미가 있고, 이미 처리됐으면 아무 일도 하지 않는다.
+  ScriptApp.newTrigger('nightlyRolloverBackup').timeBased().everyDays(1).atHour(22).create();
+  // 공휴일 갱신: 서버도 매일 20:50에 요청한다. 23시 트리거는 그 보조(다음날 21시 시트 생성 전에 반영됨)
   ScriptApp.newTrigger('refreshHolidays').timeBased().everyDays(1).atHour(23).create();
   ScriptApp.newTrigger('checkApiKeyExpiry').timeBased().everyDays(1).atHour(9).create();
-  ScriptApp.newTrigger('copyUnfinishedFromYesterday').timeBased().everyDays(1).atHour(1).create();
   ScriptApp.newTrigger('createNextPeriodSpreadsheet').timeBased().onMonthDay(1).atHour(2).create();
   SpreadsheetApp.getUi().alert('트리거 등록 완료');
 }
@@ -166,14 +198,15 @@ function _cellWallClock_(v, sheetTz) {
 }
 
 /**
- * 오늘 접수된 주문 중 SPLIT_HOUR(14시) 이후 첫 데이터 행의 윗 테두리(A~Q)에 빨간 선을 긋는다.
- *  - 이월 행/전날 18시 이후 지연 입력 행은 접수일이 오늘이 아니므로 대상이 아님
+ * 시트 날짜에 접수된 주문 중 SPLIT_HOUR(14시) 이후 첫 데이터 행의 윗 테두리(A~Q)에 빨간 선을 긋는다.
+ *  - 이월 행 / 전날 18시 이후 보류분 / 전날 22시 이후 주문은 접수일이 시트 날짜가 아니므로 대상이 아님
  *  - 새 주문을 쓸 때마다 호출해도 같은 행을 다시 칠할 뿐이라 안전(데이터 쓰기 테두리가 선을 덮어쓰는 경우의 복구 포함)
  */
 function _markAfternoonSplit_(sheet) {
   var lastRow = sheet.getLastRow();
   if (lastRow < 4) return;
-  var todayStr = Utilities.formatDate(new Date(), CONFIG.TIMEZONE, 'yyyy-MM-dd');
+  var sheetDate = _sheetDateFromName_(sheet.getName(), new Date()) || new Date();
+  var todayStr = Utilities.formatDate(sheetDate, CONFIG.TIMEZONE, 'yyyy-MM-dd');
   var tz = SpreadsheetApp.getActiveSpreadsheet().getSpreadsheetTimeZone();
   var vals = sheet.getRange(4, 3, lastRow - 3, 1).getValues();   // C열 발주일
   for (var i = 0; i < vals.length; i++) {
@@ -255,21 +288,22 @@ function isHoliday(date) {
 // ===========================================
 // 탭 생성 (보호 적용 안 함)
 // ===========================================
+/**
+ * 지금 주문이 기록될 시트(workDate_)를 준비한다. 이미 있으면 그대로 돌려준다.
+ *  - 서버가 매일 21:00에 'rollover'로 호출 → 다음 영업일 시트가 '오늘_' 시트가 된다.
+ *  - 주말·연휴 중 21시에는 다음 영업일 시트가 이미 있으므로 아무것도 만들지 않는다.
+ *  - 새로 만든 경우 ROLLOVER_STATE에 기록해 이월(21:30)이 한 번만 돌게 한다.
+ */
 function createTodayTab() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const today = new Date();
-  const month = today.getMonth() + 1;
+  const target = workDate_(new Date());
 
-  if (!isMonthInCurrentPeriod(month)) {
-    Logger.log('담당 기간 아님 (' + month + '월). 생성 생략');
-    return null;
-  }
-  if (isHoliday(today)) {
-    Logger.log('오늘은 비영업일. 시트 생성 생략');
+  if (!isMonthInCurrentPeriod(target.getMonth() + 1)) {
+    Logger.log('담당 기간 아님 (' + (target.getMonth() + 1) + '월 시트). 생성 생략');
     return null;
   }
 
-  const newName = _formatSheetName(today, true);
+  const newName = _formatSheetName(target, true);
 
   const existing = ss.getSheetByName(newName);
   if (existing) {
@@ -291,7 +325,9 @@ function createTodayTab() {
   newSheet.setName(newName);
   ss.setActiveSheet(newSheet);
   ss.moveActiveSheet(NEW_SHEET_POSITION);
-  Logger.log('오늘 시트 생성: ' + newName);
+  PropertiesService.getScriptProperties().setProperty(
+      ROLLOVER_STATE_PROP, JSON.stringify({ sheet: newName, carried: false }));
+  Logger.log('시트 생성: ' + newName);
   return newSheet;
 }
 
@@ -496,6 +532,26 @@ function doPost(e) {
     if (data.action === 'holidays') {
       return _jsonOk({ holidays: _getHolidayListForApi_() });
     }
+    // 서버가 매일 밤 정해진 시각에 요청하는 작업들 (같은 요청이 여러 번 와도 결과가 같다)
+    if (data.action === 'refreshHolidays') {
+      refreshHolidays();
+      return _jsonOk({ holidays: _getHolidayListForApi_().length });
+    }
+    if (data.action === 'rollover') {
+      var rLock = LockService.getDocumentLock();
+      if (!rLock.tryLock(30000)) throw new Error('Sheet lock 실패');
+      try {
+        var before = findTodaySheet_();
+        var beforeName = before ? before.getName() : '';
+        var tab = createTodayTab();
+        return _jsonOk({ sheet: tab ? tab.getName() : null, created: !!tab && tab.getName() !== beforeName });
+      } finally {
+        rLock.releaseLock();
+      }
+    }
+    if (data.action === 'carryOver') {
+      return _jsonOk({ result: copyUnfinishedFromYesterday() });
+    }
 
     var writeResult = writeOrderToSheet(data);
     return _jsonOk({
@@ -541,10 +597,10 @@ function writeOrderToSheet(payload) {
   try {
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     var today = new Date();
-    var expectedName = _formatSheetName(today, true);
+    var expectedName = _formatSheetName(workDate_(today), true);   // 21시 이후·비영업일엔 다음 영업일 시트
     var sheet = ss.getSheetByName(expectedName);
     if (!sheet) sheet = createTodayTab();
-    if (!sheet) throw new Error('오늘 시트 없음 (비영업일 또는 담당 기간 아님)');
+    if (!sheet) throw new Error('오늘 시트 없음 (담당 기간 아님)');
 
     var items = payload.items || [];
     var orderId = payload.orderId || '';
@@ -738,13 +794,8 @@ function getLastDataRow(sheet) {
 // ===========================================
 function manualCreateTodayTab() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
-  var today = new Date();
-  if (isHoliday(today)) {
-    ss.toast('오늘은 비영업일(주말/공휴일/임시공휴일)이라 생성하지 않습니다.', '안내', 5);
-    return;
-  }
   const sheet = createTodayTab();
-  if (sheet) ss.toast('"' + sheet.getName() + '" 준비 완료', '완료', 3);
+  if (sheet) ss.toast('"' + sheet.getName() + '" 준비 완료 (21시 이후·비영업일에는 다음 영업일 시트)', '완료', 5);
   else ss.toast('담당 기간 아님', '안내', 5);
 }
 function manualRefreshHolidays() {
@@ -753,12 +804,39 @@ function manualRefreshHolidays() {
 }
 
 // ===========================================
-// 전날 미완료 자동 이월 (01시)
+// 직전 시트 미완료 이월 (서버가 21:30에 carryOver 요청, 보조 트리거 22시대)
 // ===========================================
+/**
+ * 새 시트를 만든 날에 한 번만 이월한다(ROLLOVER_STATE로 판단).
+ * 서버 재요청이나 보조 트리거로 여러 번 불려도 중복 이월되지 않는다(분할 자식 행은 itemNum이 없어 중복 검사가 안 되므로 필수).
+ * 반환: 처리 결과 문구
+ */
 function copyUnfinishedFromYesterday() {
   var lock = LockService.getDocumentLock();
-  if (!lock.tryLock(30000)) { Logger.log('copyUnfinished lock 실패'); return; }
-  try { _copyUnfinishedImpl(); } finally { lock.releaseLock(); }
+  if (!lock.tryLock(30000)) { Logger.log('copyUnfinished lock 실패'); return 'lock 실패'; }
+  try {
+    var props = PropertiesService.getScriptProperties();
+    var state = null;
+    try { state = JSON.parse(props.getProperty(ROLLOVER_STATE_PROP) || 'null'); } catch (e) { state = null; }
+    var todaySheet = findTodaySheet_();
+    if (!state || !todaySheet || state.sheet !== todaySheet.getName()) return 'skip — 새로 만든 시트 없음';
+    if (state.carried) return 'skip — 이미 이월함';
+    _copyUnfinishedImpl();
+    state.carried = true;
+    props.setProperty(ROLLOVER_STATE_PROP, JSON.stringify(state));
+    return '완료';
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/** 보조 트리거(22시대): 서버 요청이 실패했을 때 대비. 이미 처리됐으면 아무 일도 하지 않는다 */
+function nightlyRolloverBackup() {
+  var lock = LockService.getDocumentLock();
+  if (lock.tryLock(30000)) {
+    try { createTodayTab(); } finally { lock.releaseLock(); }
+  }
+  Logger.log('보조 이월: ' + copyUnfinishedFromYesterday());
 }
 
 /** 긴급 수동 실행용 (메뉴에선 뺐지만 Apps Script 에디터에서 직접 실행 가능) */
@@ -774,18 +852,17 @@ function manualCopyUnfinished() {
 
 function _copyUnfinishedImpl() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
-  var today = new Date();
+  var target = workDate_(new Date());   // 이월 받을 시트 = 지금의 '오늘_' 시트 날짜
 
-  if (isHoliday(today)) { Logger.log('이월 skip — 오늘 비영업일'); return; }
-  if (!isMonthInCurrentPeriod(today.getMonth() + 1)) {
+  if (!isMonthInCurrentPeriod(target.getMonth() + 1)) {
     Logger.log('이월 skip — 담당 기간 아님'); return;
   }
 
-  var todayName = _formatSheetName(today, true);
+  var todayName = _formatSheetName(target, true);
   var todaySheet = ss.getSheetByName(todayName) || createTodayTab();
   if (!todaySheet) { Logger.log('이월 skip — 오늘 시트 없음'); return; }
 
-  var yesterdaySheet = _findMostRecentPastSheet_(ss, today);
+  var yesterdaySheet = _findMostRecentPastSheet_(ss, target);
   if (!yesterdaySheet) { Logger.log('이월 skip — 과거 시트 없음'); return; }
 
   var unfinished = _readUnfinishedRows_(yesterdaySheet);
@@ -886,15 +963,14 @@ function _copyUnfinishedImpl() {
   Logger.log('이월 완료 — ' + totalRows + '건 (' + groups.length + '그룹)');
 }
 
-function _findMostRecentPastSheet_(ss, today) {
-  var todayDate = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-  var pattern = /^(\d{2})-(\d{2})\([월화수목금토일]\)$/;
+function _findMostRecentPastSheet_(ss, refDate) {
+  var refDay = new Date(refDate.getFullYear(), refDate.getMonth(), refDate.getDate());
+  var pattern = /^\d{2}-\d{2}\([월화수목금토일]\)$/;
   var best = null, bestTs = -Infinity;
   ss.getSheets().forEach(function(sh) {
-    var m = sh.getName().match(pattern);
-    if (!m) return;
-    var d = new Date(today.getFullYear(), parseInt(m[1], 10) - 1, parseInt(m[2], 10));
-    if (d.getTime() >= todayDate.getTime()) return;
+    if (!pattern.test(sh.getName())) return;
+    var d = _sheetDateFromName_(sh.getName(), refDay);
+    if (!d || d.getTime() >= refDay.getTime()) return;
     if (d.getTime() > bestTs) { bestTs = d.getTime(); best = sh; }
   });
   return best;

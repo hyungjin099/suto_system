@@ -9,42 +9,33 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
-import java.time.DayOfWeek;
-import java.time.LocalDate;
-import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 /**
- * 18시 이후 접수된 DEFERRED 주문을 다음 영업일 새벽에 일괄 push.
+ * 18:00~21:00에 접수되어 보류(DEFERRED)된 주문을 매일 21:40에 새 시트로 일괄 push.
  *
- * - 영업일 판정: 월~금 + HolidayService(공휴일/임시공휴일). 비영업일이면 DEFERRED 유지 → 다음 영업일 재시도
- * - 판정이 어긋나 Apps Script가 ERROR를 돌려줘도 push()가 실패로 처리하므로 DEFERRED 유지
- * - 트리거: 매일 02:00 KST (01시 Apps Script 미완료 이월 이후에 돌도록)
+ * - 21:00에 다음 영업일 시트가 만들어지고 21:30에 미완료 이월이 끝난 뒤에 돌아, 시트 순서가
+ *   "이월 → 18~21시 주문 → 22시 이후 주문"이 되게 한다.
+ * - 주말·공휴일에도 돈다(관리자가 주말 저녁에 입력한 주문도 다음 영업일 시트로 들어감).
+ * - 원래 접수 시각을 발주일로 넘겨 시트 발주일·납품예정일이 실제 접수 시각 기준이 되게 한다.
+ * - 실패하면 DEFERRED 유지 → 다음 날 21:40에 다시 시도.
  */
 @Slf4j
 @Component
 @RequiredArgsConstructor
 public class DeferredPushJob {
 
-    private static final ZoneId KST = ZoneId.of("Asia/Seoul");
     private static final int MAX_PER_RUN = 500;
 
     private final OrderMapper orderMapper;
     private final SheetsWebhookService sheetsWebhookService;
     private final OrderService orderService;
-    private final HolidayService holidayService;
 
-    @Scheduled(cron = "0 0 2 * * *", zone = "Asia/Seoul")
+    @Scheduled(cron = "0 40 21 * * *", zone = "Asia/Seoul")
     public void run() {
-        LocalDate today = LocalDate.now(KST);
-        DayOfWeek dow = today.getDayOfWeek();
-        if (dow == DayOfWeek.SATURDAY || dow == DayOfWeek.SUNDAY || holidayService.isHoliday(today)) {
-            log.info("DeferredPushJob — 오늘({}) 영업일 아님, skip", today);
-            return;
-        }
 
         List<AdminOrderRowDto> rows = orderMapper.findDeferredCandidates();
         if (rows.isEmpty()) {

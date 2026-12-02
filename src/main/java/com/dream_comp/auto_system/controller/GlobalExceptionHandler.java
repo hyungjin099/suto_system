@@ -25,6 +25,16 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(body);
     }
 
+    /** 21:00~22:00 새 주문 불가 → 403 (화면이 경고 모달을 띄운다) */
+    @ExceptionHandler(OrderTimeBlockedException.class)
+    public ResponseEntity<Map<String, Object>> handleOrderTimeBlocked(OrderTimeBlockedException ex) {
+        Map<String, Object> body = new HashMap<>();
+        body.put("code", "ORDER_TIME_BLOCKED");
+        body.put("reason", "NIGHT");
+        body.put("message", ex.getMessage());
+        return ResponseEntity.status(HttpStatus.FORBIDDEN).body(body);
+    }
+
     /** 같은 내용의 주문이 방금 접수됨 → 409 + 기존 주문 정보 (화면이 '그래도 접수'를 물어본다) */
     @ExceptionHandler(DuplicateOrderException.class)
     public ResponseEntity<Map<String, Object>> handleDuplicateOrder(DuplicateOrderException ex) {

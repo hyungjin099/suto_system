@@ -194,8 +194,8 @@ export default function OrderForm() {
 
   const tryReview = () => {
     const hour = new Date().getHours();
-    if (hour >= 23 || hour < 3) {
-      setBlockMsg("23:00 ~ 03:00 사이에는 시스템 점검 시간으로 주문을 접수할 수 없습니다.\n03시 이후에 다시 시도해 주세요.");
+    if (hour === 21) {
+      setBlockMsg("21:00 ~ 22:00은 다음 날 주문서를 준비하는 시간이라 주문을 접수할 수 없습니다.\n22시 이후에 다시 시도해 주세요.");
       return;
     }
     setBlockMsg("");

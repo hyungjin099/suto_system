@@ -14,7 +14,7 @@ import java.time.ZoneId;
  * 거절 사유:
  *   - 주말 (토·일)
  *   - 공휴일/임시공휴일 (HolidayService)
- *   - 23:00~02:59 (심야 시간대) KST
+ *   - 21:00~21:59 KST (다음 영업일 시트를 준비하는 시간, SheetCalendar.ROLLOVER_HOUR)
  *
  * 응답:
  *   available=true  → 즉시 접수
@@ -26,10 +26,10 @@ public class OrderAvailabilityService {
 
     public static final ZoneId KST = ZoneId.of("Asia/Seoul");
 
-    private static final int NIGHT_BLOCK_START = 23; // 23:00~
-    private static final int NIGHT_BLOCK_END = 3;    // ~02:59 (3시 미만)
-
     private final HolidayService holidayService;
+
+    public static final String SWITCHING_MESSAGE =
+            "21:00 ~ 22:00은 다음 날 주문서를 준비하는 시간이라 주문을 받지 않습니다. 22:00 이후에 다시 주문해 주세요.";
 
     /** 로컬 테스트 전용(application-local.properties 에서만 켬). true 면 주말·공휴일에도 접수 가능. 운영에서는 항상 false */
     @Value("${app.dev.ignore-closed-days:false}")
@@ -49,10 +49,8 @@ public class OrderAvailabilityService {
             return new Result(false, "HOLIDAY",
                     "공휴일에는 주문을 접수하지 않습니다.");
         }
-        int h = nowKst.getHour();
-        if (h >= NIGHT_BLOCK_START || h < NIGHT_BLOCK_END) {
-            return new Result(false, "NIGHT",
-                    "주문 접수 시간이 아닙니다. (23:00 ~ 03:00 접수 중단)");
+        if (SheetCalendar.isSwitchingTime(nowKst)) {
+            return new Result(false, "NIGHT", SWITCHING_MESSAGE);
         }
         return new Result(true, null, null);
     }

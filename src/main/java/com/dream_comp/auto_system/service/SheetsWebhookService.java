@@ -26,6 +26,7 @@ public class SheetsWebhookService {
 
     private final ObjectMapper objectMapper;
     private final SystemSettingService settingService;
+    private final SheetCalendar sheetCalendar;
 
     /** 로컬 테스트 전용(application-local.properties 에서만 켬). true 면 시트로 아무것도 보내지 않는다. 운영에서는 항상 false */
     @Value("${app.dev.skip-sheets-push:false}")
@@ -36,9 +37,51 @@ public class SheetsWebhookService {
             .followRedirects(HttpClient.Redirect.ALWAYS)
             .build();
 
-    /** 현재 반기(1~6월=H1, 7~12월=H2)에 해당하는 웹훅 URL을 DB(SYSTEM_SETTING)에서 읽음 */
+    /**
+     * 지금 주문이 기록될 시트 파일의 웹훅 URL을 DB(SYSTEM_SETTING)에서 읽음.
+     * 반기 파일은 '시트 날짜'의 월로 고른다 (12/31 21시 이후는 다음 해 1월 시트 = 상반기 파일).
+     */
     private String currentWebhookUrl() {
-        return settingService.get(SystemSettingService.currentWebhookKey());
+        return settingService.get(sheetCalendar.currentWebhookKey());
+    }
+
+    /**
+     * 시트에 주문이 아닌 작업을 요청한다 (rollover / carryOver / refreshHolidays).
+     * 응답 본문(JSON)을 돌려주고, 실패하면 null. 실패해도 예외를 던지지 않는다.
+     */
+    public Map<String, Object> callAction(String action, java.time.Duration timeout) {
+        if (skipSheetsPush) {
+            log.warn("[DEV] app.dev.skip-sheets-push=true → 시트 작업 요청 건너뜀 (action={})", action);
+            return null;
+        }
+        String webhookUrl = currentWebhookUrl();
+        if (isUnset(webhookUrl)) {
+            log.warn("Sheets webhook URL 미설정 → 시트 작업 요청 건너뜀 (action={})", action);
+            return null;
+        }
+        try {
+            String json = objectMapper.writeValueAsString(Map.of("action", action));
+            HttpRequest request = HttpRequest.newBuilder()
+                    .uri(URI.create(webhookUrl))
+                    .header("Content-Type", "application/json")
+                    .timeout(timeout)
+                    .POST(HttpRequest.BodyPublishers.ofString(json))
+                    .build();
+            HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                log.warn("시트 작업 응답 오류 (action={}, status={}, body={})", action, response.statusCode(), response.body());
+                return null;
+            }
+            @SuppressWarnings("unchecked")
+            Map<String, Object> body = objectMapper.readValue(response.body(), Map.class);
+            if (!"OK".equals(body.get("status"))) {
+                log.warn("시트 작업 실패 (action={}, body={})", action, response.body());
+            }
+            return body;
+        } catch (Exception e) {
+            log.warn("시트 작업 요청 실패 (action={}): {}", action, e.getMessage());
+            return null;
+        }
     }
 
     private boolean isUnset(String url) {

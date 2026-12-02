@@ -1,5 +1,5 @@
 /* 주문 접수 불가 안내 (전체 블록 UI)
- * - 주말 / 공휴일 / 23:00~03:00 심야 시간대에 접속한 고객에게 노출
+ * - 주말 / 공휴일 / 21:00~22:00(다음 날 주문서 준비 시간)에 접속한 고객에게 노출
  */
 
 import styles from "./SuccessScreen.module.css";
@@ -38,7 +38,7 @@ export default function UnavailableScreen({ reason, message }) {
               주문 접수 운영 시간
             </div>
             · 평일 (주말·공휴일 제외)<br />
-            · 03:00 ~ 23:00
+            · 21:00 ~ 22:00은 다음 날 주문서 준비로 접수 중단
           </div>
         </div>
       </main>
