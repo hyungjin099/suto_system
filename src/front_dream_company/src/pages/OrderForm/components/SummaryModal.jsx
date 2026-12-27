@@ -15,6 +15,7 @@ export default function SummaryModal({
   submitting = false,
   submitError = "",
   duplicate = null,
+  unavailable = null,   // 주문 불가로 거절된 제품명 목록
   onClose,
   onSubmit,
   onForceSubmit,
@@ -31,8 +32,8 @@ export default function SummaryModal({
   }, []);
 
   useEffect(() => {
-    if (submitError || duplicate) pendingRef.current = false;
-  }, [submitError, duplicate]);
+    if (submitError || duplicate || unavailable) pendingRef.current = false;
+  }, [submitError, duplicate, unavailable]);
 
   const handleSubmit = () => {
     if (pendingRef.current || submitting) return;
@@ -119,7 +120,23 @@ export default function SummaryModal({
           </div>
         )}
 
-        {duplicate ? (
+        {unavailable && (
+          <div className={styles.dupBox} role="alert">
+            <div className={styles.dupTitle}>현재 주문할 수 없는 제품이 있어 접수되지 않았습니다</div>
+            <ul className={styles.unavailableList}>
+              {unavailable.map((name) => <li key={name}>{name}</li>)}
+            </ul>
+            <p className={styles.dupText}>해당 제품을 빼거나 다른 제품으로 바꾼 뒤 다시 접수해 주세요.</p>
+          </div>
+        )}
+
+        {unavailable ? (
+          <div className={styles.actions}>
+            <button type="button" onClick={onClose} className={styles.submitBtn}>
+              주문서 수정하기
+            </button>
+          </div>
+        ) : duplicate ? (
           <div className={styles.actions}>
             <button type="button" onClick={onViewHistory} disabled={submitting} className={styles.cancelBtn}>
               주문 내역 확인

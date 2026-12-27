@@ -1,6 +1,6 @@
 /* 주문 입력 메인 페이지 */
 
-import { useState, useRef, useEffect, useMemo } from "react";
+import { useState, useRef, useEffect, useMemo, useCallback } from "react";
 import { useParams } from "react-router-dom";
 import PasswordGate from "./components/PasswordGate";
 import OrderHistory from "./components/OrderHistory";
@@ -13,6 +13,7 @@ import UnavailableScreen from "./components/UnavailableScreen";
 import PopupModal from "./components/PopupModal";
 // [재주문 일부 기능 임시 비활성화] 자주 주문한 품목(칩)
 // import FrequentItems from "./components/FrequentItems";
+import { isUnavailable, syncItemsWithFabrics } from "./availability";
 import { entriesToItems, isBlankItem } from "./reorder";   // matchFabric 은 자주 주문한 품목에서만 쓰여 함께 비활성화
 import { IconPlus, IconChevron } from "./components/Icons";
 import { emptyItem, validateItem } from "./constants";
@@ -67,6 +68,7 @@ export default function OrderForm() {
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
   const [duplicate, setDuplicate] = useState(null); // 같은 내용의 주문이 방금 접수됨: { orderId, orderDate, message }
+  const [unavailable, setUnavailable] = useState(null); // 서버가 주문 불가로 거절한 제품명 목록
   const [blockMsg, setBlockMsg] = useState("");
   const [availability, setAvailability] = useState({ loading: true, available: true, reason: null, message: null });
   const addedRef = useRef(null);
@@ -99,6 +101,32 @@ export default function OrderForm() {
       .catch(() => {})
       .finally(() => setFabricsLoading(false));
   }, [cliCode]);
+
+  // 제품 목록을 최신으로 갱신한다. 실패하면 기존 목록을 유지한다(접수할 때 서버가 다시 확인함).
+  const refreshFabrics = useCallback(async () => {
+    if (!cliCode) return;
+    try {
+      const latest = await fetchClientFabrics(cliCode);
+      setFabricOptions(latest);
+      setItems((arr) => syncItemsWithFabrics(arr, latest));
+    } catch { /* 기존 목록 유지 */ }
+  }, [cliCode]);
+
+  // 화면을 열어 둔 채 다른 탭·앱에 갔다가 돌아오면, 그 사이 미사용 처리된 제품이 남아 있지 않게 목록을 갱신
+  useEffect(() => {
+    let last = 0;
+    const onReturn = () => {
+      if (document.visibilityState !== "visible" || Date.now() - last < 3000) return; // focus·visibilitychange 겹침 방지
+      last = Date.now();
+      refreshFabrics();
+    };
+    document.addEventListener("visibilitychange", onReturn);
+    window.addEventListener("focus", onReturn);
+    return () => {
+      document.removeEventListener("visibilitychange", onReturn);
+      window.removeEventListener("focus", onReturn);
+    };
+  }, [refreshFabrics]);
 
   /* [재주문 일부 기능 임시 비활성화] 자주 주문한 품목 (지금도 주문 가능한 것만)
   useEffect(() => {
@@ -192,6 +220,14 @@ export default function OrderForm() {
     addedRef.current = null;
   }, [items.length]);
 
+  const scrollToItem = (id) => {
+    const el = document.querySelector(`[data-item-id="${id}"]`);
+    if (el) {
+      const y = el.getBoundingClientRect().top + window.scrollY - 80;
+      window.scrollTo({ top: y, behavior: "smooth" });
+    }
+  };
+
   const tryReview = () => {
     const hour = new Date().getHours();
     if (hour === 21) {
@@ -199,21 +235,17 @@ export default function OrderForm() {
       return;
     }
     setBlockMsg("");
+    setUnavailable(null);
     const itemErrs = {};
     items.forEach((it) => {
       const e = validateItem(it);
+      if (isUnavailable(it, fabricOptions)) e.product = true;
       if (Object.keys(e).length) itemErrs[it.id] = e;
     });
     setErrors({ items: itemErrs });
     if (Object.keys(itemErrs).length) {
       const firstBadId = items.find((it) => itemErrs[it.id])?.id;
-      if (firstBadId) {
-        const el = document.querySelector(`[data-item-id="${firstBadId}"]`);
-        if (el) {
-          const y = el.getBoundingClientRect().top + window.scrollY - 80;
-          window.scrollTo({ top: y, behavior: "smooth" });
-        }
-      }
+      if (firstBadId) scrollToItem(firstBadId);
       return;
     }
     setShowSummary(true);
@@ -223,6 +255,7 @@ export default function OrderForm() {
     setSubmitting(true);
     setSubmitError("");
     setDuplicate(null);
+    setUnavailable(null);
     try {
       const res = await submitOrder({ cliCode, clientName, managerPhone, items: flatItems, force });
       setSubmitted({
@@ -248,6 +281,10 @@ export default function OrderForm() {
           orderDate: d.orderDate ? new Date(d.orderDate) : null,
           message: d.message || "",
         });
+      } else if (e?.response?.status === 409 && d?.code === "PRODUCT_UNAVAILABLE") {
+        // 화면을 열어 둔 사이 미사용 처리된 제품이 있어 접수되지 않음 → 최신 목록으로 바꿔 해당 품목에 '주문 불가' 표시
+        await refreshFabrics();
+        setUnavailable(d.products || []);
       } else {
         setSubmitError(
           "주문 접수 중 오류가 발생했습니다. 다시 제출하기 전에 '주문 내역'에서 접수되었는지 먼저 확인해 주세요. " +
@@ -256,6 +293,15 @@ export default function OrderForm() {
       }
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const closeSummary = () => {
+    setShowSummary(false);
+    setDuplicate(null);
+    if (unavailable) {
+      const bad = items.find((it) => isUnavailable(it, fabricOptions));
+      if (bad) setTimeout(() => scrollToItem(bad.id), 0);   // 모달이 닫혀 스크롤이 풀린 뒤 이동
     }
   };
 
@@ -375,6 +421,7 @@ export default function OrderForm() {
                   item={it}
                   products={fabricOptions}
                   fabricsLoading={fabricsLoading}
+                  unavailable={!fabricsLoading && isUnavailable(it, fabricOptions)}
                   destinations={destinations}
                   errors={errors.items[it.id]}
                   onChange={(next) => updateItem(it.id, next)}
@@ -433,7 +480,8 @@ export default function OrderForm() {
           submitting={submitting}
           submitError={submitError}
           duplicate={duplicate}
-          onClose={() => { setShowSummary(false); setDuplicate(null); }}
+          unavailable={unavailable}
+          onClose={closeSummary}
           onSubmit={() => submit(false)}
           onForceSubmit={() => submit(true)}
           onViewHistory={() => { setShowSummary(false); setDuplicate(null); setTab("history"); }}

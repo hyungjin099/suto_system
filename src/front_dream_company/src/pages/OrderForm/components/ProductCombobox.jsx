@@ -63,8 +63,12 @@ export default function ProductCombobox({
   placeholder,
   disabled,
   error,
+  fallbackLabel = "",
 }) {
-  const selected = options.find((o) => o.value === value) || null;
+  // 목록에서 빠진 제품도 무엇을 골랐었는지 보이도록 담아 둔 이름을 표시한다
+  const selected =
+    options.find((o) => o.value === value) ||
+    (value && fallbackLabel ? { value, aliasName: fallbackLabel } : null);
   return (
     <div style={error ? { outline: "2px solid #d64545", borderRadius: 6 } : undefined}>
       <Select

@@ -69,6 +69,13 @@
   }
 }
 
+.unavailableMsg {
+  margin: 6px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #a8381f;
+}
+
 .dimensions {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);

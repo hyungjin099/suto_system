@@ -46,6 +46,16 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.CONFLICT).body(body);
     }
 
+    /** 주문할 수 없는 제품 포함 → 409 + 제품명 목록 (화면이 해당 품목을 '주문 불가'로 표시한다) */
+    @ExceptionHandler(UnavailableProductException.class)
+    public ResponseEntity<Map<String, Object>> handleUnavailableProduct(UnavailableProductException ex) {
+        Map<String, Object> body = new HashMap<>();
+        body.put("code", "PRODUCT_UNAVAILABLE");
+        body.put("message", ex.getMessage());
+        body.put("products", ex.getProducts());
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(body);
+    }
+
     /** 팝업 기간·대상 충돌 → 409 + 충돌한 팝업 목록 (화면이 교체 여부를 묻는다) */
     @ExceptionHandler(PopupConflictException.class)
     public ResponseEntity<Map<String, Object>> handlePopupConflict(PopupConflictException ex) {

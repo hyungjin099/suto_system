@@ -18,6 +18,7 @@ export default function ProductCard({
   item,
   products,
   fabricsLoading,
+  unavailable = false,   // 고른 제품이 최신 목록에 없음(미사용 처리 등)
   destinations = [],
   onChange,
   onRemove,
@@ -76,8 +77,14 @@ export default function ProductCard({
           placeholder={fabricsLoading ? "원단 목록 불러오는 중…" : "제품을 선택하세요 (이름으로 검색)"}
           options={products}
           disabled={fabricsLoading}
-          error={errors?.product}
+          error={errors?.product || unavailable}
+          fallbackLabel={item.aliasName}
         />
+        {unavailable && (
+          <p className={styles.unavailableMsg} role="alert">
+            <b>주문 불가</b> 현재 주문할 수 없는 제품입니다. 다른 제품으로 바꾸거나 이 품목을 삭제해 주세요.
+          </p>
+        )}
       </div>
 
       {/* specs list */}

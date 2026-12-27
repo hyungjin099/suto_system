@@ -141,6 +141,7 @@ export default function OrderCreateModal({ clients, onClose, onCreated, saving, 
   const [fabricOptions, setFabricOptions] = useState([]);
   const [fabricsLoading, setFabricsLoading] = useState(false);
   const [destinations, setDestinations] = useState([]);
+  const [fabricsReload, setFabricsReload] = useState(0);   // 올리면 원단 목록을 다시 불러온다
   const [timeBlocked, setTimeBlocked] = useState(false); // 21~22시 새 주문 불가 안내 (입력 내용은 유지)
   const [error, setError] = useState(
     prefill && !prefillClientOk ? "이 거래처는 현재 사용 중이 아니어서 재주문을 불러올 수 없습니다." : ""
@@ -191,7 +192,7 @@ export default function OrderCreateModal({ clients, onClose, onCreated, saving, 
         setFabricsLoading(false);
         setFabricsReadyFor(cliCode);
       });
-  }, [cliCode]);
+  }, [cliCode, fabricsReload]);
 
   // 재주문: 원단 목록이 로드된 뒤, 지금도 주문 가능한 품목만 입력 행으로 채운다
   useEffect(() => {
@@ -272,7 +273,8 @@ export default function OrderCreateModal({ clients, onClose, onCreated, saving, 
         managerPhone: selectedClient?.managerPhone || "",
         items: items.map((it) => ({
           product: it.product,
-          productLabel: it.productLabel || it.product,
+          // 목록을 다시 불러온 사이 별칭 이름이 바뀌었을 수 있어 최신 이름으로 보낸다(서버가 이름까지 확인함)
+          productLabel: fabricOptions.find((f) => f.value === it.fabricKey)?.aliasName || it.productLabel || it.product,
           width: parseInt(it.width, 10) || 0,
           length: parseInt(it.length, 10) || 0,
           rolls: parseInt(it.rolls, 10) || 1,
@@ -297,6 +299,8 @@ export default function OrderCreateModal({ clients, onClose, onCreated, saving, 
     } catch (err) {
       if (err?.response?.data?.code === "ORDER_TIME_BLOCKED") setTimeBlocked(true);
       else setError(err?.response?.data?.message || "주문 추가 중 오류가 발생했습니다.");
+      // 주문 불가 제품으로 거절됨 → 목록을 갱신하면 해당 품목의 제품 칸이 비워져 다시 고르게 된다
+      if (err?.response?.data?.code === "PRODUCT_UNAVAILABLE") setFabricsReload((n) => n + 1);
     } finally {
       setSaving(false);
     }

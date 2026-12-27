@@ -3,6 +3,7 @@ package com.dream_comp.auto_system.service;
 import com.dream_comp.auto_system.dto.AdminOrderRowDto;
 import com.dream_comp.auto_system.controller.DuplicateOrderException;
 import com.dream_comp.auto_system.controller.OrderTimeBlockedException;
+import com.dream_comp.auto_system.controller.UnavailableProductException;
 import com.dream_comp.auto_system.dto.ClientFabricDto;
 import com.dream_comp.auto_system.dto.FrequentItemDto;
 import com.dream_comp.auto_system.dto.OrderItemDto;
@@ -83,6 +84,7 @@ public class OrderService {
         if (SheetCalendar.isSwitchingTime(LocalDateTime.now(KST))) {
             throw new OrderTimeBlockedException(OrderAvailabilityService.SWITCHING_MESSAGE);
         }
+        rejectUnavailableProducts(dto);
         if (Boolean.TRUE.equals(dto.getForce()) || dto.getItems() == null || dto.getItems().isEmpty()) {
             return submitOrderInternal(dto);
         }
@@ -104,6 +106,26 @@ public class OrderService {
             return submitOrderInternal(dto);
         } finally {
             inFlight.remove(key);
+        }
+    }
+
+    /**
+     * 지금 주문 화면에 보이는 제품(사용 중 + 거래처 별칭 있음)만 접수한다.
+     * 화면을 예전에 열어 둔 채 주문하면 미사용 처리·별칭 삭제된 제품이 단가 없이 접수되던 문제를 막는다.
+     */
+    private void rejectUnavailableProducts(OrderRequestDto dto) {
+        if (dto.getItems() == null || dto.getItems().isEmpty()) return;
+        java.util.Set<String> orderable = clientFabricMapper.findByCliCode(dto.getCliCode()).stream()
+                .map(f -> norm(f.getProdCode()) + "|" + norm(f.getAliasName()))
+                .collect(java.util.stream.Collectors.toSet());
+        List<String> unavailable = dto.getItems().stream()
+                .filter(i -> !orderable.contains(norm(i.getProduct()) + "|" + norm(i.getProductLabel())))
+                .map(i -> norm(i.getProductLabel()).isEmpty() ? norm(i.getProduct()) : norm(i.getProductLabel()))
+                .distinct()
+                .toList();
+        if (!unavailable.isEmpty()) {
+            log.info("주문 불가 제품으로 접수 거절 (cliCode={}, 제품={})", dto.getCliCode(), unavailable);
+            throw new UnavailableProductException(unavailable);
         }
     }
 
