@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><title>반기 시트 전환 가이드</title>
+<style>
+:root{--fg:#1a1a1a;--muted:#5a6b63;--brand:#1b3a2a;--brand-2:#2d5a42;--rule:#d7ddda;--warn:#b4381c}
+*{box-sizing:border-box}
+body{margin:0;font-family:"Malgun Gothic",sans-serif;color:var(--fg);font-size:10.5pt;line-height:1.55;word-break:keep-all;overflow-wrap:break-word}
+@page{size:A4;margin:18mm 18mm 18mm;@bottom-center{content:counter(page) " / " counter(pages);font-family:"Malgun Gothic";font-size:8.5pt;color:#5a6b63}}
+header{border-bottom:3px solid var(--brand);padding-bottom:10px;margin-bottom:14px}
+h1{font-size:21pt;line-height:1.25;margin:0;color:var(--brand)}
+header p{margin:4px 0 0;color:var(--muted)}
+h2{font-size:14pt;color:var(--brand);margin:22px 0 8px;break-after:avoid}
+h3{font-size:11.5pt;color:var(--brand-2);margin:14px 0 4px;break-after:avoid}
+p{margin:5px 0}
+table{border-collapse:collapse;width:100%;margin:8px 0;font-size:9.8pt}
+th,td{border:1px solid var(--rule);padding:6px 9px;text-align:left;vertical-align:top}
+th{background:var(--brand);color:#fff}
+tr,.box,li{break-inside:avoid}
+ul.chk{list-style:none;margin:4px 0 8px;padding:0}
+ul.chk>li{position:relative;padding-left:24px;margin:6px 0}
+ul.chk>li::before{content:"";position:absolute;left:2px;top:4px;width:12px;height:12px;border:1.4px solid var(--brand-2);border-radius:2px}
+.sub{display:block;color:#3d4a44;font-size:9.8pt}
+.box{border:1px solid #e8bfae;background:#fdf3ef;border-radius:6px;padding:8px 13px;margin:10px 0}
+.box b:first-child{color:var(--warn)}
+.menu{font-weight:700;color:var(--brand)}
+code{font-family:Consolas,"Malgun Gothic",monospace;font-size:9.6pt;background:#f0f4f2;padding:0 4px;border-radius:3px}
+pre{font-family:Consolas,"Malgun Gothic",monospace;font-size:8.5pt;background:#f0f4f2;border:1px solid var(--rule);border-radius:5px;padding:8px 10px;margin:6px 0;white-space:pre-wrap;word-break:break-all;break-inside:avoid}
+.page{break-before:page}
+</style></head><body>
+<header><h1>반기 시트 전환 가이드</h1>
+<p>6개월마다 주문 시트 파일이 새로 만들어질 때 할 일 · 2026년 12월 29일 작성</p></header>
+
+<p>주문 시트는 상반기(1~6월)와 하반기(7~12월) 파일로 나뉘어요. 새 파일은 자동으로 만들어지지만, <b>설정과 주소 등록은 사람이 해야</b> 새 파일에 주문이 들어와요.</p>
+
+<h2>언제 하나요</h2>
+<table>
+<tr><th style="width:27%"></th><th>상반기 파일로 전환</th><th>하반기 파일로 전환</th></tr>
+<tr><td><b>새 파일 자동 생성</b></td><td>12월 1일 새벽 2시대</td><td>6월 1일 새벽 2시대</td></tr>
+<tr><td><b>설정 마감 (1~3단계)</b></td><td>12월 마지막 영업일 오후</td><td>6월 마지막 영업일 오후</td></tr>
+<tr><td><b>새 파일로 전환</b></td><td>12월 마지막 영업일 밤 9시</td><td>6월 마지막 영업일 밤 9시</td></tr>
+</table>
+<p>전환 전까지 주문은 계속 기존 파일에 기록돼요. 새 파일을 일찍 설정해도 괜찮아요.</p>
+
+<div class="box"><b>시작하기 전에</b><br>
+모든 작업은 <b>주문 시트 파일을 소유한 구글 계정</b> 하나로 하세요. 주소 등록에는 관리자 페이지의 <code>admin</code> 계정도 필요해요.<br>
+파일 이름은 바꾸지 마세요. <code>2027 상반기 주문 데이터</code> 형식이어야 자동 생성과 이월이 돼요.</div>
+
+<h2>1단계. 새 파일 확인하기</h2>
+<ul class="chk">
+<li>폴더에 새 반기 파일이 <b>한 개</b> 있는지 확인해요.<span class="sub">만들어지면 “생성 완료”, 실패하면 “자동 생성 실패” 메일이 와요.</span></li>
+<li>파일이 없으면 <b>기존 파일</b>에서 <span class="menu">[주문관리] → [다음 기간 파일 수동 생성]</span>을 눌러요.<span class="sub">“생성 완료” 문구가 나와야 해요. 밤 9시~9시 40분은 피하세요.</span></li>
+<li>새 파일에 <b>날짜 탭만 없고</b> 나머지 탭(양식, 공휴일, 재단취합, 지역코드, 라벨설정 등)은 모두 있는지 봐요.</li>
+</ul>
+<div class="box"><b>새 파일이 만들어진 뒤에 바꾼 내용은 넘어가지 않아요</b><br>
+전환 전까지 라벨설정, 작지설정, 지역코드 같은 탭이나 스크립트를 바꾸면 <b>두 파일에 똑같이</b> 바꿔 주세요. 날짜 탭의 주문은 해당하지 않아요.</div>
+
+<div class="page"></div>
+<h2 style="margin-top:0">2단계. 새 파일 설정하기</h2>
+<p>모두 <b>새 파일</b>에서 해요. 권한 승인 창이 뜨면 허용한 뒤 같은 메뉴를 한 번 더 눌러 주세요.</p>
+
+<h3>① 공휴일 인증키 넣기</h3>
+<ul class="chk">
+<li>기존 파일에서 <span class="menu">확장 프로그램 → Apps Script → [프로젝트 설정] → [스크립트 속성]</span>을 열고 <code>HOLIDAY_SERVICE_KEY</code> 값을 복사해요.<span class="sub">함께 보이는 <code>ROLLOVER_STATE</code>는 옮기지 마세요. 자동으로 생겨요.</span></li>
+<li>새 파일에서 <span class="menu">[주문관리] → [🔑 공공데이터 인증키 설정]</span>에 붙여넣어요.<span class="sub">공공데이터포털에서 직접 찾았다면 <b>Decoding</b> 키를 넣으세요. <code>%3D</code>처럼 %가 들어 있으면 잘못된 키예요.</span></li>
+<li><span class="menu">[주문관리] → [공휴일 갱신]</span>을 누르고, 공휴일 탭의 <b>갱신일시가 방금 시각으로 바뀌었는지</b> 확인해요.<span class="sub">키가 틀려도 “완료”라고 나올 수 있어서 꼭 시각을 봐야 해요.</span></li>
+</ul>
+
+<h3>② 자동 실행 등록하기</h3>
+<ul class="chk">
+<li><span class="menu">[주문관리] → [🚨 초기 설정: 트리거 등록]</span>을 눌러요.</li>
+<li>기존 파일의 Apps Script <span class="menu">[트리거]</span>(시계 아이콘)에 따로 추가한 것이 있으면 새 파일에도 추가해요.</li>
+</ul>
+
+<h3>③ 미완료 주문 이월 점검하기</h3>
+<ul class="chk">
+<li>Apps Script에서 <code>checkCarryOverSource</code>를 골라 <span class="menu">[실행]</span>을 누르고, 실행 로그에 <b>직전 반기 파일 이름과 마지막 날짜 탭</b>이 나오는지 봐요.<span class="sub">읽기만 하는 점검이라 여러 번 눌러도 괜찮아요.</span>
+<pre>이월 원본: 2026 하반기 주문 데이터 / 오늘_12-29(화) / 현재 미완료 12건   (예시)</pre></li>
+</ul>
+
+<h3>④ 공유하기</h3>
+<ul class="chk">
+<li>기존 파일의 <span class="menu">[공유]</span> 목록과 비교해 빠진 사람을 편집자로 추가해요.<span class="sub">폴더를 공유받은 사람만 자동으로 들어가요.</span></li>
+<li>링크로 보는 사람이 있으면 [일반 액세스]를 <b>‘링크가 있는 모든 사용자 / 뷰어’</b>로 바꿔요.<span class="sub">링크를 아는 사람은 누구나 거래처와 주문 내용을 볼 수 있으니 필요할 때만 하세요.</span></li>
+</ul>
+
+<div class="page"></div>
+<h2 style="margin-top:0">3단계. 주문 시스템에 연결하기</h2>
+<ul class="chk">
+<li>새 파일의 Apps Script에서 <span class="menu">[배포] → [새 배포] → 톱니바퀴 → [웹 앱]</span>을 골라요.</li>
+<li>다음 사용자로 실행은 <b>나</b>, 액세스 권한은 <b>모든 사용자</b>로 두고 배포한 뒤, 나온 <b>웹 앱 주소를 복사</b>해요.</li>
+<li>Windows PowerShell에서 주소를 시험해요. <code>status</code>가 <b>OK</b>로 나와야 해요.
+<pre>$url = "새_웹앱_주소"
+$body = '{"action":"holidays"}'
+Invoke-RestMethod -Method Post -Uri $url -ContentType "application/json" -Body $body</pre></li>
+<li>관리자 페이지에 <code>admin</code>으로 로그인해 <span class="menu">[시스템 설정]</span>에서 <b>새 반기 칸</b>의 주소를 새 주소로 바꾸고 저장해요.<span class="sub">1년 전 주소가 남아 있으니 꼭 바꿔야 해요. 지금 쓰는 반기 칸은 건드리지 마세요.</span></li>
+</ul>
+
+<h2>4단계. 전환되는 날 밤에 확인하기</h2>
+<p>마지막 영업일 밤에 <b>새 파일</b>을 열고 확인해요.</p>
+<table>
+<tr><th style="width:17%">시각</th><th style="width:36%">이렇게 되면 정상</th><th>안 됐을 때</th></tr>
+<tr><td><b>21:00 직후</b></td><td>다음 영업일의 <code>오늘_</code> 탭이 생김</td><td>새 파일에서 [주문관리] → [오늘 탭 만들기]를 눌러요.</td></tr>
+<tr><td><b>21:30 이후</b></td><td>기존 파일의 “짜는중” 주문이 들어옴</td><td>22시대에 자동으로 다시 시도해요. 23시에도 없으면 새 파일의 Apps Script에서 <code>manualCopyUnfinished</code>를 실행해요.</td></tr>
+<tr><td><b>22:00 이후</b></td><td>새 주문이 새 파일에 기록됨</td><td>관리자 [시스템 설정]에 넣은 새 반기 주소를 확인해요.</td></tr>
+</table>
+<p>21시부터 22시까지는 원래 새 주문을 받지 않아요. 다음 영업일에는 조합 추천과 라벨 출력도 한 번씩 써 보세요.</p>
+
+<h2>꼭 기억하세요</h2>
+<div class="box"><b>누르면 안 되는 것</b><br>
+<b>[체크박스 복구 (모든 일자 시트)]</b>: 날짜 탭이 아닌 라벨설정 같은 탭의 내용까지 지울 수 있어요.<br>
+<b><code>manualCopyUnfinished</code></b>: 실제로 주문을 옮기는 기능이에요. 전환되는 날 밤에 자동 이월이 안 됐을 때만 쓰세요.</div>
+<ul>
+<li>기존 파일은 지우거나, 이름을 바꾸거나, 폴더에서 옮기지 마세요. 미완료 주문을 여기서 가져와요.</li>
+<li>공공데이터 인증키는 <b>2027년 11월 5일</b>에 만료돼요. 만료 전에 연장하거나 새 키로 바꿔 주세요. 60일 전부터 메일로 알려드려요.</li>
+<li>인증키와 비밀번호는 메신저나 문서에 적지 마세요.</li>
+</ul>
+</body></html>
