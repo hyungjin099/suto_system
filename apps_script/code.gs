@@ -148,6 +148,7 @@ function onOpen() {
     .addItem('🔧 체크박스 복구 (모든 일자 시트)', 'fixAllDailyCheckboxes')
     .addToUi();
   addCutSheetMenu_();
+  라벨메뉴추가();   // 시트에 직접 추가된 라벨 기능 gs 파일(이 저장소에는 없음)의 메뉴
 }
 
 // ===========================================
@@ -173,8 +174,8 @@ function deleteAllTriggers() {
 }
 
 function manualCreateNextPeriod() {
-  createNextPeriodSpreadsheet(true);
-  SpreadsheetApp.getActiveSpreadsheet().toast('다음 기간 파일 생성 시도 완료', '완료', 5);
+  const result = createNextPeriodSpreadsheet(true);
+  SpreadsheetApp.getActiveSpreadsheet().toast(result, '다음 기간 파일', 10);
 }
 
 // ===========================================
@@ -456,6 +457,11 @@ function checkApiKeyExpiry() {
 // ===========================================
 // 반기 파일 자동 생성
 // ===========================================
+/**
+ * 다음 반기 파일을 현재 파일의 복사본으로 만든다. 직전 반기 파일에서만 동작한다
+ * (예전 반기 파일에 남은 트리거가 오래된 내용으로 먼저 만드는 것을 방지).
+ * 반환: 처리 결과 문구
+ */
 function createNextPeriodSpreadsheet() {
   const now = new Date();
   const month = now.getMonth() + 1;
@@ -466,48 +472,48 @@ function createNextPeriodSpreadsheet() {
   else if (force) {
     if (month <= 5) { targetYear = now.getFullYear(); targetPeriod = 'H2'; }
     else { targetYear = now.getFullYear()+1; targetPeriod = 'H1'; }
-  } else return;
+  } else return '생성하는 달이 아닙니다';
 
   const newFileName = getFileNameForPeriod(targetYear, targetPeriod);
   const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sourceName = targetPeriod === 'H1' ? getFileNameForPeriod(targetYear - 1, 'H2')
+                                           : getFileNameForPeriod(targetYear, 'H1');
   try {
+    const activeName = ss.getName();
+    if (activeName !== sourceName) {
+      // 다른 반기 파일이면 정상적인 생략, 이름이 규칙과 다르면 생성이 조용히 멈추지 않게 실패로 알린다
+      if (!/^\d{4} [상하]반기 주문 데이터$/.test(activeName)) {
+        throw new Error('파일 이름이 규칙과 다릅니다: "' + activeName + '" (예: "' + sourceName + '")');
+      }
+      Logger.log('생성 skip — "' + sourceName + '" 파일에서만 생성');
+      return '만들지 않음: "' + sourceName + '" 파일에서 실행해 주세요';
+    }
     const parentFolder = DriveApp.getFolderById(CONFIG.PARENT_FOLDER_ID);
     const existing = parentFolder.getFilesByName(newFileName);
-    if (existing.hasNext()) return;
+    if (existing.hasNext()) return '"' + newFileName + '" 파일이 이미 있습니다';
     const currentFile = DriveApp.getFileById(ss.getId());
     const newFile = currentFile.makeCopy(newFileName, parentFolder);
     const newSs = SpreadsheetApp.openById(newFile.getId());
     cleanupCopiedSpreadsheet(newSs);
     sendCreationNotification(newFileName, newFile.getUrl(), targetPeriod);
+    return '"' + newFileName + '" 생성 완료';
   } catch (err) {
     Logger.log('실패: ' + err);
     sendFailureNotification(newFileName, err);
+    return '생성 실패: ' + err.message;
   }
 }
 function createNextYearSpreadsheet() { return createNextPeriodSpreadsheet.apply(this, arguments); }
 
+/**
+ * 복사한 새 반기 파일에서 일자별 탭('오늘_MM-dd(요일)', 'MM-dd(요일)')만 지운다.
+ * 나머지 탭은 나중에 추가된 탭까지 모두 현재 파일의 내용 그대로 남긴다(공휴일·재단취합 내용도 비우지 않음).
+ */
 function cleanupCopiedSpreadsheet(targetSs) {
-  const sheets = targetSs.getSheets();
-  const keepNames = [CONFIG.TEMPLATE_SHEET_NAME, CONFIG.HOLIDAY_SHEET_NAME,
-                     CUT_SHEET_NAME, REGION_SHEET_NAME];
-  sheets.forEach(function(sheet) {
-    if (keepNames.indexOf(sheet.getName()) === -1) targetSs.deleteSheet(sheet);
+  const dailyTab = /^(오늘_)?\d{2}-\d{2}\([월화수목금토일]\)$/;
+  targetSs.getSheets().forEach(function(sheet) {
+    if (dailyTab.test(sheet.getName())) targetSs.deleteSheet(sheet);
   });
-  const holidaySheet = targetSs.getSheetByName(CONFIG.HOLIDAY_SHEET_NAME);
-  if (holidaySheet) {
-    const lastRow = holidaySheet.getLastRow();
-    if (lastRow > 2) holidaySheet.getRange(3, 2, lastRow - 2, 3).clearContent();
-  }
-  const cutSheet = targetSs.getSheetByName(CUT_SHEET_NAME);
-  if (cutSheet) {
-    cutSheet.getRange('J1').clearContent();
-    cutSheet.getRange('L1').clearContent();
-    const cutLastRow = Math.max(cutSheet.getLastRow(), 300);
-    if (cutLastRow >= 4) {
-      cutSheet.getRange(4, 1, cutLastRow - 3, 9).clearContent().setBackground('#FFFFFF');
-    }
-    cutSheet.getRange('B2').clearContent();
-  }
 }
 
 function sendCreationNotification(fileName, fileUrl, period) {
@@ -863,9 +869,17 @@ function _copyUnfinishedImpl() {
   if (!todaySheet) { Logger.log('이월 skip — 오늘 시트 없음'); return; }
 
   var yesterdaySheet = _findMostRecentPastSheet_(ss, target);
+  var fromPreviousFile = false;
+  // 반기 첫 시트(1월·7월)는 이 파일에 직전 시트가 없으므로 이전 반기 파일의 마지막 시트에서 가져온다
+  if (!yesterdaySheet && (target.getMonth() === 0 || target.getMonth() === 6)) {
+    yesterdaySheet = _findPreviousPeriodLastSheet_();
+    fromPreviousFile = true;
+  }
   if (!yesterdaySheet) { Logger.log('이월 skip — 과거 시트 없음'); return; }
 
   var unfinished = _readUnfinishedRows_(yesterdaySheet);
+  // 이미 넘긴 행은 제외 (수동으로 다시 실행해도 중복되지 않게)
+  if (fromPreviousFile) unfinished = unfinished.filter(function(r) { return r.itemNum !== '이월됨'; });
   if (unfinished.length === 0) { Logger.log('이월 skip — 미완료 없음'); return; }
 
   // 중복 체크: itemNum 있는 행만. 분할 자식(itemNum 빈값)은 자동 통과
@@ -957,15 +971,60 @@ function _copyUnfinishedImpl() {
 
   // 9) 어제 시트 R열에 "이월됨" 마커 (행 번호 기준 — 원본/자식 모두)
   var sourceRows = toCopy.map(function(r) { return r.sourceRow; });
-  _markAsCopiedInYesterday_(yesterdaySheet, sourceRows);
+  try {
+    _markAsCopiedInYesterday_(yesterdaySheet, sourceRows);
+  } catch (err) {
+    // 이전 반기 파일에 표시만 못 남긴 경우: 이월은 끝났으므로 실패로 처리하지 않는다(재시도하면 중복됨)
+    if (!fromPreviousFile) throw err;
+    Logger.log('이전 반기 파일에 이월됨 표시 실패: ' + err);
+  }
 
   SpreadsheetApp.flush();
   Logger.log('이월 완료 — ' + totalRows + '건 (' + groups.length + '그룹)');
 }
 
-function _findMostRecentPastSheet_(ss, refDate) {
+/**
+ * 이전 반기 파일의 마지막 일자 시트. (예: '2027 상반기' 파일 → '2026 하반기' 파일의 '오늘_12-31(목)')
+ * 파일을 정확히 하나 찾지 못하거나 일자 시트가 없으면 예외 → 이월 완료로 기록되지 않아 다시 시도할 수 있다.
+ */
+function _findPreviousPeriodLastSheet_() {
+  var name = SpreadsheetApp.getActiveSpreadsheet().getName();
+  var period = getCurrentPeriod();
+  var yearMatch = name.match(/\d{4}/);
+  if (!period || !yearMatch) throw new Error('파일 이름에서 연도와 반기를 알 수 없습니다: ' + name);
+  var year = Number(yearMatch[0]);
+  var prevName = period === 'H1' ? getFileNameForPeriod(year - 1, 'H2') : getFileNameForPeriod(year, 'H1');
+
+  var found = [];
+  var files = DriveApp.getFolderById(CONFIG.PARENT_FOLDER_ID).getFilesByName(prevName);
+  while (files.hasNext()) {
+    var file = files.next();
+    if (!file.isTrashed()) found.push(file);
+  }
+  if (found.length !== 1) {
+    throw new Error('이전 반기 파일 "' + prevName + '"이 폴더에 ' + found.length + '개 있습니다 (1개여야 함)');
+  }
+
+  var periodStart = new Date(year, period === 'H1' ? 0 : 6, 1);
+  // 이전 파일의 마지막 시트는 다음 시트가 생기지 않아 '오늘_' 접두어가 남아 있다
+  var sheet = _findMostRecentPastSheet_(SpreadsheetApp.openById(found[0].getId()), periodStart, true);
+  if (!sheet) throw new Error('"' + prevName + '"에 일자 시트가 없습니다');
+  return sheet;
+}
+
+/** 반기 전환 전 점검용(에디터에서 실행). 읽기만 하며, 이월 때 어느 시트에서 몇 건을 가져올지 로그에 남긴다 */
+function checkCarryOverSource() {
+  var sheet = _findPreviousPeriodLastSheet_();
+  var count = _readUnfinishedRows_(sheet).filter(function(r) { return r.itemNum !== '이월됨'; }).length;
+  var msg = '이월 원본: ' + sheet.getParent().getName() + ' / ' + sheet.getName() + ' / 현재 미완료 ' + count + '건';
+  Logger.log(msg);
+  return msg;
+}
+
+/** refDate보다 앞선 일자 시트 중 가장 최근 것. includeToday=true면 '오늘_' 접두어가 붙은 시트도 포함 */
+function _findMostRecentPastSheet_(ss, refDate, includeToday) {
   var refDay = new Date(refDate.getFullYear(), refDate.getMonth(), refDate.getDate());
-  var pattern = /^\d{2}-\d{2}\([월화수목금토일]\)$/;
+  var pattern = includeToday ? /^(오늘_)?\d{2}-\d{2}\([월화수목금토일]\)$/ : /^\d{2}-\d{2}\([월화수목금토일]\)$/;
   var best = null, bestTs = -Infinity;
   ss.getSheets().forEach(function(sh) {
     if (!pattern.test(sh.getName())) return;

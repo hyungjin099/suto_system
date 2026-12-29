@@ -469,6 +469,11 @@ function handleCutSheetEdit_(e) {
   if (sheet.getName() !== RC.CUT_SHEET) return;
   if (e.range.getA1Notation() === RC.SELECT_CELL) {
     drawCutSheet_();
+    try { crAutoRecommend_(); } catch (err) { console.error(err); }  // 조합추천.gs
+    return;
+  }
+  if (e.range.getA1Notation() === 'O2') {  // 조합추천: 김포 원단 체크
+    try { crAutoRecommend_(); } catch (err) { console.error(err); }
     return;
   }
 }
@@ -588,6 +593,7 @@ function addCutSheetMenu_() {
     .addItem('현재 취합 새로고침', 'refreshCutSheet')
     .addItem('제품목록 새로고침', 'refreshProductList')
     .addSeparator()
+    .addItem('🧮 조합 추천', 'recommendCuts')
     .addItem('💾 변경사항 원본에 반영', 'applyWorkChanges')
     .addSeparator()
     .addItem('취합 화면 초기화', 'setupCutSheet')
